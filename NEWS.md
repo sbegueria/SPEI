@@ -1,5 +1,14 @@
 # SPEI (development version)
 
+## Bug fixes
+
+* `fit = "pp-pwm"` now uses the plotting position (j - 0.35) / n, as
+  intended. `lmomco::pwm.pp()` overrides `A` and `B` with its argument `a`
+  (default 0) unless `a = NULL` is passed, so earlier versions silently used
+  the Weibull position j / (n + 1). On seasonal water-balance series this
+  left some observations outside the fitted log-logistic support, which
+  returned `-Inf`.
+
 ## New features
 
 * New function `<scale_scan>` finds the time scale and the position in the

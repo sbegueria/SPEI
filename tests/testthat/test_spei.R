@@ -278,6 +278,23 @@ test_that("plot works without errors/warnings", {
 bal_ts <- ts(wichita$BAL, start = c(1980, 1), frequency = 12)
 prcp_ts <- ts(wichita$PRCP, start = c(1980, 1), frequency = 12)
 
+test_that("fit = 'pp-pwm' uses the (j - 0.35) / n plotting position", {
+  # lmomco::pwm.pp() overwrites A and B from its argument `a` unless
+  # `a = NULL`, which silently gave Weibull positions j / (n + 1).
+  x <- spei(bal_ts, 3, fit = "pp-pwm", verbose = FALSE)
+  acu <- stats::filter(bal_ts, rep(1, 3), sides = 1)
+  v <- acu[cycle(bal_ts) == 1]
+  v <- sort(v[!is.na(v)])
+  n <- length(v)
+  betas <- sapply(0:2, function(r) mean(((1:n - 0.35) / n)^r * v))
+  lmom <- lmomco::pwm2lmom(list(betas = betas, source = "pwm"))
+  expect_equal(
+    unname(x$coefficients[, 1, 1]),
+    unname(lmomco::parglo(lmom)$para),
+    tolerance = 1e-8
+  )
+})
+
 test_that("fit = 'max-lik' and 'pp-pwm' return values (H1, H2)", {
   ub <- spei(bal_ts, 3, verbose = FALSE)$fitted
   ml <- spei(bal_ts, 3, fit = "max-lik", verbose = FALSE)$fitted

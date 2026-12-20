@@ -886,7 +886,7 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
         # Calculate probability weighted moments based on `lmomco` or
         # `TLMoments`
         pwm <- switch(fit,
-          "pp-pwm" = pwm.pp(x.mon, A = -0.35, B = 0, nmom = 3, sort = TRUE),
+          "pp-pwm" = pwm.pp(x.mon, A = -0.35, B = 0, a = NULL, nmom = 3, sort = TRUE),
           "ub-pwm" = ,
           "max-lik" = PWM(x.mon, order = 0:2)
         )
