@@ -1,8 +1,9 @@
 # SPEI (development version)
 
 Version 1.10.0 (in preparation) adds new functionality and documentation.
-The results of existing calls are unchanged, except where `penman()` is
-given wind speeds below 0.5 m s-1 (see *Changes in results*).
+The results of existing calls are unchanged, except for zero values with
+the Gamma and PearsonIII distributions, and where `penman()` is given wind
+speeds below 0.5 m s-1 (see *Changes in results*).
 
 ## New features
 
@@ -142,6 +143,23 @@ given wind speeds below 0.5 m s-1 (see *Changes in results*).
   `vignette("scale_scan")` (relating the index to annual series).
 
 ## Changes in results
+
+* `<spi>` and `<spei>` with the `Gamma` or `PearsonIII` distribution:
+  zero values are now treated as recommended by Stagge et al. (2015)
+  (#106). The probability of zero in the reference period is estimated as
+  `pze = m/(n+1)` instead of `m/n`, and zero values receive the index of
+  the centre of the zero mass, `qnorm((m+1)/(2(n+1)))`, instead of
+  `qnorm(pze)`. Zero values then always get a finite index, also when the
+  reference period has no zeros, which gave `-Inf` before. Only calendar
+  months with zeros in the reference period, or zero values outside it, are
+  affected. In `wichita` (SPI-1, 4 zero months), 95 of 382 values change:
+  by at most 0.16 with Gamma (mean -0.001) and 0.55 with PearsonIII (mean
+  -0.005); SPI-3 and SPI-12 are unchanged. The behaviour of earlier
+  versions is available with the new argument `zeros = "legacy"`. The
+  coefficients of Gamma and PearsonIII have an extra row, `pz0`, with the
+  probability that gives the index of zero values; parameter arrays from
+  SPEI 1.9 (without `pz0`) are still accepted and reproduce the results of
+  that version. The log-Logistic distribution is not affected.
 
 * `<penman>`: wind speeds `U2` below 0.5 m s-1 are set to 0.5 m s-1, as
   recommended by the revised FAO-56 (Pereira et al., 2025, p. 105) to

@@ -330,20 +330,32 @@ test_that("early exits do not affect other series or months (H3, #64)", {
   expect_equal(sum(is.na(ref[cycle(v) == 2])), 0)
 })
 
-test_that("params carry pze and reproduce the reference-period fit (H4)", {
+test_that("params carry pze and pz0 and reproduce the reference-period fit (H4, #106)", {
   pz <- prcp_ts
   pz[cycle(pz) == 7 & time(pz) < 1990] <- 0
   for (d in c("Gamma", "PearsonIII")) {
-    cal <- spi(window(pz, end = c(1995, 12)), 1,
-      distribution = d, verbose = FALSE
-    )
-    expect_equal(dimnames(cal$coefficients)[[1]][dim(cal$coefficients)[1]], "pze")
-    expect_equal(unname(cal$coefficients["pze", 1, 7]), 10 / 16)
-    a <- spi(pz, 1, distribution = d, ref.end = c(1995, 12), verbose = FALSE)
-    b <- spi(pz, 1, distribution = d, params = cal$coefficients, verbose = FALSE)
+    for (zr in c("stagge", "legacy")) {
+      cal <- spi(window(pz, end = c(1995, 12)), 1,
+        distribution = d, verbose = FALSE, zeros = zr
+      )
+      nr <- dim(cal$coefficients)[1]
+      expect_equal(dimnames(cal$coefficients)[[1]][(nr - 1):nr], c("pze", "pz0"))
+      if (zr == "stagge") {
+        expect_equal(unname(cal$coefficients["pze", 1, 7]), 10 / 17)
+        expect_equal(unname(cal$coefficients["pz0", 1, 7]), 11 / 34)
+      } else {
+        expect_equal(unname(cal$coefficients[c("pze", "pz0"), 1, 7]), c(10, 10) / 16)
+      }
+      a <- spi(pz, 1, distribution = d, ref.end = c(1995, 12), verbose = FALSE, zeros = zr)
+      b <- spi(pz, 1, distribution = d, params = cal$coefficients, verbose = FALSE, zeros = zr)
+      expect_equal(as.numeric(b$fitted), as.numeric(a$fitted))
+    }
+    # arrays from SPEI 1.9 (pze, no pz0) reproduce that version's results
+    v19 <- cal$coefficients[-nr, , , drop = FALSE]
+    b <- spi(pz, 1, distribution = d, params = v19, verbose = FALSE)
     expect_equal(as.numeric(b$fitted), as.numeric(a$fitted))
-    # legacy arrays without the pze row are accepted with a warning
-    legacy <- cal$coefficients[-dim(cal$coefficients)[1], , , drop = FALSE]
+    # arrays from SPEI < 1.9 (no pze) are accepted with a warning
+    legacy <- cal$coefficients[-c(nr - 1, nr), , , drop = FALSE]
     expect_warning(
       spi(pz, 1, distribution = d, params = legacy, verbose = FALSE),
       "no row for the probability of zero"

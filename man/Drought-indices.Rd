@@ -54,6 +54,7 @@ spi(
   verbose = TRUE,
   start = NULL,
   frequency = NULL,
+  zeros = "stagge",
   ...
 )
 }
@@ -116,6 +117,10 @@ series. See Time information.}
 NULL, i.e. 12 (monthly data). Can not be used if \code{data} is a time
 series. See Time information.}
 
+\item{zeros}{optional, the treatment of zero values with the Gamma and
+PearsonIII distributions: 'stagge' (the default) or 'legacy'. See
+Probability distributions. Ignored for the log-Logistic distribution.}
+
 \item{...}{not used.}
 }
 \value{
@@ -144,8 +149,9 @@ following components:
   \item coefficients: an array with the values of the coefficients of the
   distribution function fitted to the data. The first dimension of the
   array contains the coefficients (xi, alpha, kappa for log-Logistic;
-  alpha, beta, pze for Gamma; mu, sigma, gamma, pze for PearsonIII, where
-  pze is the probability of zero in the reference period), the second
+  alpha, beta, pze, pz0 for Gamma; mu, sigma, gamma, pze, pz0 for
+  PearsonIII, where pze is the probability of zero in the reference period
+  and pz0 the probability that gives the index of zero values), the second
   dimension will be equal to the number of series in \code{data}, and the
   third dimension will typically consist of twelve values corresponding to
   each month (or the frequency of \code{data}).
@@ -246,6 +252,15 @@ distribution by default, and \code{spi} uses a Gamma distribution. This
 behavior can be modified, however, through parameter \code{distribution}.
 The Gamma and PearsonIII distributions are fitted to positive values
 only, and zeros are accounted for through the probability of zero (pze).
+By default (\code{zeros = 'stagge'}), pze is estimated as m/(n+1), with
+m the number of zero values and n the number of values in the reference
+period of each period of the year, and zero values receive the index of
+the centre of the zero mass, qnorm((m+1)/(2(n+1))) (Stagge et al., 2015).
+Zero values then always receive a finite index, also when the reference
+period has no zeros. With \code{zeros = 'legacy'}, pze is estimated as
+m/n and zero values receive qnorm(pze), the upper limit of the zero mass,
+as in SPEI versions before 1.10; a zero value then gets \code{-Inf} if
+the reference period has no zeros.
 They are meant for non-negative data such as precipitation; negative
 values (e.g. in a climatic water balance) produce a warning and get the
 lowest possible index value.
@@ -270,12 +285,15 @@ values provided to this parameter depend on the distribution function being
 used. For log-Logistic it should be a three-dimensional array
 with dimensions (3,number of series in data,12), containing twelve parameter
 triads (xi, alpha, kappa) for each data series, one for each month. For
-PearsonIII it should have dimensions (4,number of series in data,12),
-containing the parameters (mu, sigma, gamma) and the probability of zero
-(pze) estimated in the reference period. For Gamma, it should have
-dimensions (3,number of series in data,12), containing the parameters
-(alpha, beta) and pze. Arrays without the pze row (as produced by SPEI
-versions before 1.9) are still accepted, but then pze is estimated from
+PearsonIII it should have dimensions (5,number of series in data,12),
+containing the parameters (mu, sigma, gamma), the probability of zero
+(pze) estimated in the reference period and the probability that gives
+the index of zero values (pz0). For Gamma, it should have dimensions
+(4,number of series in data,12), containing the parameters (alpha, beta),
+pze and pz0. Arrays without the pz0 row (as produced by SPEI 1.9) are
+still accepted, and zero values then receive qnorm(pze), as in that
+version. Arrays without the pze row (as produced by SPEI versions before
+1.9) are also accepted, but then pze and pz0 are estimated from
 \code{data} within the reference period, with a warning. It is a good
 idea to look at the coefficients slot of a previously fit \code{spei} spei
 object in order to understand the structure of the parameter array. The
@@ -441,6 +459,11 @@ S. Beguería, S.M Vicente-Serrano, F. Reig, B. Latorre. 2014. Standardized
 precipitation evapotranspiration index (SPEI) revisited: parameter fitting,
 evapotranspiration models, tools, datasets and drought monitoring.
 \emph{International Journal of Climatology} \bold{34}(10): 3001-3023.
+
+J.H. Stagge, L.M. Tallaksen, L. Gudmundsson, A.F. Van Loon, K. Stahl. 2015.
+Candidate distributions for climatological drought indices (SPI and SPEI).
+\emph{International Journal of Climatology} \bold{35}(13): 4027-4040,
+DOI: 10.1002/joc.4267.
 
 \url{https://spei.csic.es}
 }
