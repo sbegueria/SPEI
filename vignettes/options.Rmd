@@ -112,9 +112,16 @@ cost of departing from the original definition.
 Months with zero
 precipitation are handled through the probability of zero precipitation
 (`pze`) in each calendar month: the fitted distribution covers only the
-positive values, and the zeros get an index value set by `pze`, the share
-of zeros in that calendar month. Wichita has four months with no precipitation; this is
-how each distribution handles them at a 1-month scale:
+positive values, and `pze` is added to their probabilities. By default
+(`zeros = "stagge"`), `pze` is m/(n+1), with m zero months among the n
+values of that calendar month, and the zero months get the index of the
+centre of the zero mass, (m+1)/(2(n+1)), as recommended by Stagge et al.
+(2015). A zero month then always gets a finite index, also when there are
+no zeros in the reference period. With `zeros = "legacy"`, `pze` is m/n and
+the zero months get the index of `pze`, as in versions before 1.10; a zero
+month then gets `-Inf` if the reference period has no zeros. Wichita has
+four months with no precipitation; this is how each distribution handles
+them at a 1-month scale:
 
 ```{r}
 spi1 <- sapply(c("Gamma", "PearsonIII", "log-Logistic"),
@@ -217,7 +224,8 @@ all.equal(spei12_new$fitted, spei12_ref$fitted)
 
 `distribution` must be the same as in the call that produced the
 parameters. For Gamma and PearsonIII, the array also holds the probability
-of zero precipitation, `pze`, of the reference period.
+of zero precipitation, `pze`, of the reference period, and the probability
+that gives the index of the zero months, `pz0`.
 
 ## Missing values
 
@@ -394,3 +402,8 @@ Meteorological Society, Boston, 179–184.
 Milly, P.C.D., Dunne, K.A. (2016). Potential evapotranspiration and
 continental drying. *Nature Climate Change*, 6, 946–949.
 <https://doi.org/10.1038/nclimate3046>
+
+Stagge, J.H., Tallaksen, L.M., Gudmundsson, L., Van Loon, A.F., Stahl, K.
+(2015). Candidate distributions for climatological drought indices (SPI
+and SPEI). *International Journal of Climatology*, 35(13), 4027–4040.
+<https://doi.org/10.1002/joc.4267>

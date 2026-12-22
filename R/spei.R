@@ -84,6 +84,9 @@
 #' \code{data} is not a time series, as in \code{\link{ts}}. Defaults to
 #' NULL, i.e. 12 (monthly data). Can not be used if \code{data} is a time
 #' series. See Time information.
+#' @param zeros optional, the treatment of zero values with the Gamma and
+#' PearsonIII distributions: 'stagge' (the default) or 'legacy'. See
+#' Probability distributions. Ignored for the log-Logistic distribution.
 #' @param ... not used.
 #'
 #'
@@ -167,6 +170,15 @@
 #' behavior can be modified, however, through parameter \code{distribution}.
 #' The Gamma and PearsonIII distributions are fitted to positive values
 #' only, and zeros are accounted for through the probability of zero (pze).
+#' By default (\code{zeros = 'stagge'}), pze is estimated as m/(n+1), with
+#' m the number of zero values and n the number of values in the reference
+#' period of each period of the year, and zero values receive the index of
+#' the centre of the zero mass, qnorm((m+1)/(2(n+1))) (Stagge et al., 2015).
+#' Zero values then always receive a finite index, also when the reference
+#' period has no zeros. With \code{zeros = 'legacy'}, pze is estimated as
+#' m/n and zero values receive qnorm(pze), the upper limit of the zero mass,
+#' as in SPEI versions before 1.10; a zero value then gets \code{-Inf} if
+#' the reference period has no zeros.
 #' They are meant for non-negative data such as precipitation; negative
 #' values (e.g. in a climatic water balance) produce a warning and get the
 #' lowest possible index value.
@@ -189,12 +201,15 @@
 #' used. For log-Logistic it should be a three-dimensional array
 #' with dimensions (3,number of series in data,12), containing twelve parameter
 #' triads (xi, alpha, kappa) for each data series, one for each month. For
-#' PearsonIII it should have dimensions (4,number of series in data,12),
-#' containing the parameters (mu, sigma, gamma) and the probability of zero
-#' (pze) estimated in the reference period. For Gamma, it should have
-#' dimensions (3,number of series in data,12), containing the parameters
-#' (alpha, beta) and pze. Arrays without the pze row (as produced by SPEI
-#' versions before 1.9) are still accepted, but then pze is estimated from
+#' PearsonIII it should have dimensions (5,number of series in data,12),
+#' containing the parameters (mu, sigma, gamma), the probability of zero
+#' (pze) estimated in the reference period and the probability that gives
+#' the index of zero values (pz0). For Gamma, it should have dimensions
+#' (4,number of series in data,12), containing the parameters (alpha, beta),
+#' pze and pz0. Arrays without the pz0 row (as produced by SPEI 1.9) are
+#' still accepted, and zero values then receive qnorm(pze), as in that
+#' version. Arrays without the pze row (as produced by SPEI versions before
+#' 1.9) are also accepted, but then pze and pz0 are estimated from
 #' \code{data} within the reference period, with a warning. It is a good
 #' idea to look at the coefficients slot of a previously fit \code{spei} spei
 #' object in order to understand the structure of the parameter array. The
@@ -256,8 +271,9 @@
 #'   \item coefficients: an array with the values of the coefficients of the
 #'   distribution function fitted to the data. The first dimension of the
 #'   array contains the coefficients (xi, alpha, kappa for log-Logistic;
-#'   alpha, beta, pze for Gamma; mu, sigma, gamma, pze for PearsonIII, where
-#'   pze is the probability of zero in the reference period), the second
+#'   alpha, beta, pze, pz0 for Gamma; mu, sigma, gamma, pze, pz0 for
+#'   PearsonIII, where pze is the probability of zero in the reference period
+#'   and pz0 the probability that gives the index of zero values), the second
 #'   dimension will be equal to the number of series in \code{data}, and the
 #'   third dimension will typically consist of twelve values corresponding to
 #'   each month (or the frequency of \code{data}).
@@ -282,6 +298,11 @@
 #' precipitation evapotranspiration index (SPEI) revisited: parameter fitting,
 #' evapotranspiration models, tools, datasets and drought monitoring.
 #' \emph{International Journal of Climatology} \bold{34}(10): 3001-3023.
+#'
+#' J.H. Stagge, L.M. Tallaksen, L. Gudmundsson, A.F. Van Loon, K. Stahl. 2015.
+#' Candidate distributions for climatological drought indices (SPI and SPEI).
+#' \emph{International Journal of Climatology} \bold{35}(13): 4027-4040,
+#' DOI: 10.1002/joc.4267.
 #'
 #' \url{https://spei.csic.es}
 #'
@@ -421,7 +442,8 @@
 spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
                  distribution = "log-Logistic", fit = "ub-pwm", na.rm = FALSE,
                  ref.start = NULL, ref.end = NULL, keep.x = FALSE, params = NULL,
-                 verbose = TRUE, start = NULL, frequency = NULL, ...) {
+                 verbose = TRUE, start = NULL, frequency = NULL,
+                 zeros = "stagge", ...) {
   ### Argument check - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
   # Determine which combinations of inputs were passed and check their
@@ -559,6 +581,22 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
     check$push("Argument `verbose` must be set to either TRUE or FALSE.")
   }
 
+  if (!is.character(zeros) || length(zeros) != 1 ||
+    !zeros %in% c("stagge", "legacy")) {
+    check$push("Argument `zeros` must be either `stagge` or `legacy`.")
+  } else if (distribution %in% c("Gamma", "PearsonIII")) {
+    warn$push(ifelse(zeros == "stagge",
+      paste(
+        "Probability of zero values estimated as m/(n+1), with zero values",
+        "at the centre of the zero mass (Stagge et al., 2015)."
+      ),
+      paste(
+        "Probability of zero values estimated as m/n, with zero values at",
+        "the upper limit of the zero mass (SPEI < 1.10)."
+      )
+    ))
+  }
+
   # Time information for data that are not a time series (`start`,
   # `frequency`, with the meaning of `ts()`). A vector or a matrix is
   # converted to a time series; a 3-d array keeps its shape, and gets the
@@ -688,12 +726,14 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
   }
 
   # Verify the dimensions of the parameters array
-  # (Gamma and PearsonIII carry an extra row with the probability of zero,
-  # pze; arrays without it, from SPEI < 1.9, are still accepted)
+  # (Gamma and PearsonIII carry two extra rows: the probability of zero, pze,
+  # and the probability that gives the index of zero values, pz0; arrays
+  # without them, from SPEI < 1.10 or < 1.9, are still accepted)
   dim_params <- ifelse(distribution == "Gamma", 2, 3)
   has_pze <- distribution %in% c("Gamma", "PearsonIII")
-  dim_coef <- dim_params + has_pze
+  dim_coef <- dim_params + 2 * has_pze
   params_pze <- FALSE
+  params_pz0 <- FALSE
   if (using$params) {
     if (!is.array(params) || length(dim(params)) != 3) {
       check$push(paste0(
@@ -701,14 +741,15 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
         dim_coef, ", ", n_sites, ", ", ts_freq, "), as returned in the ",
         "`coefficients` element of a previous call."
       ))
-    } else if (!(dim(params)[1] %in% c(dim_params, dim_coef)) |
+    } else if (!(dim(params)[1] %in% unique(c(dim_params, dim_params + has_pze, dim_coef))) |
       dim(params)[2] != n_sites | dim(params)[3] != ts_freq) {
       check$push(paste0(
         "Parameters array should have dimensions (",
         dim_coef, ", ", n_sites, ", ", ts_freq, ")"
       ))
     } else if (has_pze) {
-      params_pze <- dim(params)[1] == dim_coef
+      params_pze <- dim(params)[1] > dim_params
+      params_pz0 <- dim(params)[1] == dim_coef
       if (!params_pze) {
         warning(
           "Argument `params` has no row for the probability of zero (pze), ",
@@ -742,19 +783,20 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
   }
 
   # Instantiate an object to store the distribution coefficients
-  # (Gamma and PearsonIII include the probability of zero, pze)
+  # (Gamma and PearsonIII include the probability of zero, pze, and the
+  # probability that gives the index of zero values, pz0)
   coef <- switch(distribution,
     "Gamma" = array(
-      NA, c(3, n_sites, ts_freq),
+      NA, c(4, n_sites, ts_freq),
       list(
-        par = c("alpha", "beta", "pze"), site_names,
+        par = c("alpha", "beta", "pze", "pz0"), site_names,
         NULL
       )
     ),
     "PearsonIII" = array(
-      NA, c(4, n_sites, ts_freq),
+      NA, c(5, n_sites, ts_freq),
       list(
-        par = c("mu", "sigma", "gamma", "pze"),
+        par = c("mu", "sigma", "gamma", "pze", "pz0"),
         site_names, NULL
       )
     ),
@@ -862,9 +904,19 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
         next()
       }
 
-      # Probability of zero (pze)
+      # Probability of zero (pze) and probability that gives the index of
+      # zero values (pz0): with zeros = "stagge" (Stagge et al., 2015),
+      # pze = m / (n + 1) and pz0 = (m + 1) / (2 (n + 1)), the centre of the
+      # zero mass; with zeros = "legacy" (SPEI < 1.10), pze = pz0 = m / n
       if (distribution != "log-Logistic") {
-        pze <- sum(x.mon == 0) / length(x.mon)
+        n_mon <- length(x.mon)
+        m_mon <- sum(x.mon == 0)
+        if (zeros == "stagge") {
+          pze <- m_mon / (n_mon + 1)
+          pz0 <- (m_mon + 1) / (2 * (n_mon + 1))
+        } else {
+          pze <- pz0 <- m_mon / n_mon
+        }
         x.mon <- x.mon[x.mon > 0]
       }
 
@@ -935,13 +987,16 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
 
         f_params <- as.vector(params[1:dim_params, s, c])
         if (params_pze) {
-          pze <- params[dim_coef, s, c]
+          pze <- params[dim_params + 1, s, c]
+          # arrays from SPEI 1.9 have no pz0: zero values then get the index
+          # of pze, as in that version
+          pz0 <- if (params_pz0) params[dim_params + 2, s, c] else pze
         }
       }
 
       # Store the coefficients
       if (has_pze) {
-        coef[, s, c] <- c(f_params, pze)
+        coef[, s, c] <- c(f_params, pze, pz0)
       } else {
         coef[, s, c] <- f_params
       }
@@ -960,6 +1015,11 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
       # Adjust for `pze` if distribution is Gamma or PearsonIII
       if (distribution == "Gamma" | distribution == "PearsonIII") {
         spei[ff, s] <- qnorm(pze + (1 - pze) * pnorm(spei[ff, s]))
+        # zero values at pz0 with zeros = "stagge", except with a parameter
+        # array from SPEI 1.9 (pze without pz0), whose results are reproduced
+        if (zeros == "stagge" && !(params_pze && !params_pz0)) {
+          spei[ff[x[ff] == 0], s] <- qnorm(pz0)
+        }
       }
     } # next c (month)
   } # next s (series)
@@ -1015,6 +1075,7 @@ spei <- function(data, scale, kernel = list(type = "rectangular", shift = 0),
     ),
     distribution = distribution,
     fit = fit,
+    zeros = zeros,
     na.action = na.rm,
     index = "SPEI"
   )

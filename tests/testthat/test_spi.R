@@ -91,7 +91,7 @@ test_that("Incorrect data type: passing a data.frame", {
 test_that("example with vector data, scale 1", {
   expect_equal(
     readRDS("data/spi_1_vector.rds"),
-    spi(x_vec, 1)$fitted
+    spi(x_vec, 1, zeros = "legacy")$fitted
   )
 })
 
@@ -109,7 +109,7 @@ test_that("example with vector data, scale 12", {
 test_that("example with tsvector data, scale 1", {
   expect_equal(
     readRDS("data/spi_1_tsvector.rds"),
-    spi(x_tsvec, 1)$fitted
+    spi(x_tsvec, 1, zeros = "legacy")$fitted
   )
 })
 
@@ -127,7 +127,7 @@ test_that("example with tsvector data, scale 12", {
 test_that("example with matrix data, scale 1", {
   expect_equal(
     readRDS("data/spi_1_matrix.rds"),
-    spi(x_mat, 1)$fitted
+    spi(x_mat, 1, zeros = "legacy")$fitted
   )
 })
 
@@ -163,7 +163,7 @@ test_that("example with matrix data, scale 12", {
 test_that("example with 3-d array data, scale 1", {
   expect_equal(
     readRDS("data/spi_1_array.rds"),
-    spi(x_array, 1)$fitted
+    spi(x_array, 1, zeros = "legacy")$fitted
   )
 })
 
@@ -211,7 +211,7 @@ test_that("example with only ref.end", {
 test_that("example with Gamma distribution", {
   expect_equal(
     readRDS("data/spi_gamma.rds"),
-    spi(x_vec, 1, distribution = "Gamma")$fitted
+    spi(x_vec, 1, distribution = "Gamma", zeros = "legacy")$fitted
   )
 })
 
@@ -220,15 +220,15 @@ test_that("example with Gamma distribution", {
 test_that("example with PearsonIII distribution", {
   expect_equal(
     readRDS("data/spi_pe3.rds"),
-    spi(x_vec, 1, distribution = "PearsonIII")$fitted # , tol = 1e-7
+    spi(x_vec, 1, distribution = "PearsonIII", zeros = "legacy")$fitted # , tol = 1e-7
   )
 })
 
-pars <- spi(x_vec, 1)$coefficients
+pars <- spi(x_vec, 1, zeros = "legacy")$coefficients
 test_that("example with user-provided parameters", {
   expect_equal(
     readRDS("data/spi_1_vector.rds"),
-    spi(x_vec, 1, params = pars)$fitted
+    spi(x_vec, 1, params = pars, zeros = "legacy")$fitted
   )
 })
 
@@ -245,7 +245,7 @@ test_that("pze adjustment is applied for Gamma and PearsonIII (#87)", {
   xv <- as.numeric(x)
   cdfs <- list(Gamma = lmom::cdfgam, PearsonIII = lmom::cdfpe3)
   for (d in names(cdfs)) {
-    r <- spi(x, 1, distribution = d, verbose = FALSE)
+    r <- spi(x, 1, distribution = d, verbose = FALSE, zeros = "legacy")
     s <- as.numeric(r$fitted)
     expect_false(any(is.infinite(s[xv == 0])))
     ref <- numeric(length(xv))
@@ -254,9 +254,62 @@ test_that("pze adjustment is applied for Gamma and PearsonIII (#87)", {
       pze <- mean(xi == 0)
       cf <- r$coefficients[, 1, k]
       expect_equal(unname(cf["pze"]), pze)
-      cf <- cf[names(cf) != "pze"]
+      expect_equal(unname(cf["pz0"]), pze)
+      cf <- cf[!names(cf) %in% c("pze", "pz0")]
       ref[m == k] <- qnorm(pze + (1 - pze) * cdfs[[d]](xi, cf))
     }
     expect_equal(s, ref, tolerance = 1e-10)
   }
+})
+
+# Issue #106: zero values with the convention of Stagge et al. (2015), the
+# default from SPEI 1.10: pze = m / (n + 1) for the non-zero values, and zero
+# values at the centre of the zero mass, qnorm((m + 1) / (2 (n + 1))).
+test_that("zeros = 'stagge' follows Stagge et al. (2015) (#106)", {
+  set.seed(1)
+  x <- ts(ifelse(runif(360) < 0.2, 0, rgamma(360, 1.5, scale = 40)),
+    frequency = 12, start = 1990
+  )
+  m <- as.numeric(cycle(x))
+  xv <- as.numeric(x)
+  cdfs <- list(Gamma = lmom::cdfgam, PearsonIII = lmom::cdfpe3)
+  for (d in names(cdfs)) {
+    r <- spi(x, 1, distribution = d, verbose = FALSE)
+    expect_equal(r$zeros, "stagge")
+    s <- as.numeric(r$fitted)
+    ref <- numeric(length(xv))
+    for (k in 1:12) {
+      xi <- xv[m == k]
+      n <- length(xi)
+      nz <- sum(xi == 0)
+      cf <- r$coefficients[, 1, k]
+      expect_equal(unname(cf["pze"]), nz / (n + 1))
+      expect_equal(unname(cf["pz0"]), (nz + 1) / (2 * (n + 1)))
+      pz <- cf[!names(cf) %in% c("pze", "pz0")]
+      ref[m == k] <- ifelse(xi == 0, qnorm((nz + 1) / (2 * (n + 1))),
+        qnorm(nz / (n + 1) + (1 - nz / (n + 1)) * cdfs[[d]](xi, pz))
+      )
+    }
+    expect_equal(s, ref, tolerance = 1e-10)
+  }
+})
+
+test_that("zero values outside a reference period without zeros are finite (#106)", {
+  x <- ts(rep(c(10, 20, 30, 40, 50, 60), length.out = 240) + seq_len(240) / 10,
+    frequency = 12, start = 2000
+  )
+  x[cycle(x) == 3 & time(x) >= 2015] <- 0
+  for (d in c("Gamma", "PearsonIII")) {
+    st <- spi(x, 1, distribution = d, ref.end = c(2014, 12), verbose = FALSE)
+    z0 <- as.numeric(st$fitted)[as.numeric(x) == 0]
+    expect_true(all(is.finite(z0)))
+    expect_equal(z0, rep(qnorm(1 / (2 * 16)), length(z0)))
+  }
+  # with zeros = "legacy", a Gamma fit without zeros gives -Inf (SPEI < 1.10)
+  lg <- spi(x, 1, ref.end = c(2014, 12), verbose = FALSE, zeros = "legacy")
+  expect_true(all(as.numeric(lg$fitted)[as.numeric(x) == 0] == -Inf))
+})
+
+test_that("bad zeros argument", {
+  expect_error(spi(x_vec, 1, zeros = "centre"), "`zeros` must be either")
 })
